@@ -77,7 +77,7 @@ private class LocalBuildClient(
         val builder = Request.Builder()
             .url(baseUrl + path)
             .header("Accept", "application/json")
-            .header("Authorization", "Bearer \${token.trim()}")
+            .header("Authorization", "Bearer ${token.trim()}")
         if (method == "POST") {
             builder.post(
                 (body ?: "{}").toRequestBody(
@@ -92,7 +92,7 @@ private class LocalBuildClient(
             if (!response.isSuccessful) {
                 val detail = runCatching { JSONObject(text).optString("error") }.getOrNull()
                 throw IllegalStateException(
-                    detail?.takeIf { it.isNotBlank() } ?: "Worker returned HTTP \${response.code}: $text"
+                    detail?.takeIf { it.isNotBlank() } ?: "Worker returned HTTP ${response.code}: $text"
                 )
             }
             return text
@@ -155,13 +155,13 @@ private class LocalBuildClient(
             "Worker returned an unsafe artifact filename"
         }
         require(artifact.sha256.matches(Regex("[0-9a-fA-F]{64}"))) {
-            "Worker did not provide a valid SHA-256 for \${artifact.name}"
+            "Worker did not provide a valid SHA-256 for ${artifact.name}"
         }
 
         val encodedName = Uri.encode(artifact.name)
         val request = Request.Builder()
             .url("$baseUrl/v1/artifacts/$jobId/$encodedName")
-            .header("Authorization", "Bearer \${token.trim()}")
+            .header("Authorization", "Bearer ${token.trim()}")
             .header("Accept", "application/octet-stream")
             .get()
             .build()
@@ -169,7 +169,7 @@ private class LocalBuildClient(
         http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IllegalStateException(
-                    "Artifact download failed for \${artifact.name}: HTTP \${response.code}"
+                    "Artifact download failed for ${artifact.name}: HTTP ${response.code}"
                 )
             }
             val body = response.body ?: throw IllegalStateException("Artifact response was empty")
@@ -195,7 +195,7 @@ private class LocalBuildClient(
                 }
                 val resolver = context.contentResolver
                 val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    ?: throw IllegalStateException("Could not create the Downloads entry for \${artifact.name}")
+                    ?: throw IllegalStateException("Could not create the Downloads entry for ${artifact.name}")
                 try {
                     resolver.openOutputStream(uri, "w")?.use { output ->
                         body.byteStream().use { input ->
@@ -260,12 +260,12 @@ private class LocalBuildClient(
         val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
         if (artifact.size >= 0 && actualSize != artifact.size) {
             throw IllegalStateException(
-                "Size verification failed for \${artifact.name}: expected \${artifact.size}, received $actualSize"
+                "Size verification failed for ${artifact.name}: expected ${artifact.size}, received $actualSize"
             )
         }
         if (!actualHash.equals(artifact.sha256, ignoreCase = true)) {
             throw IllegalStateException(
-                "SHA-256 verification failed for \${artifact.name}. The downloaded file was discarded."
+                "SHA-256 verification failed for ${artifact.name}. The downloaded file was discarded."
             )
         }
     }
@@ -421,7 +421,7 @@ fun LocalBuildScreen() {
                             delay(3000)
                             val current = withContext(Dispatchers.IO) { worker.getBuild(jobId) }
                             output = current.raw
-                            status = "Build $jobId: \${current.status}"
+                            status = "Build $jobId: ${current.status}"
                             when (current.status) {
                                 "success" -> {
                                     completed = current
@@ -429,7 +429,7 @@ fun LocalBuildScreen() {
                                 }
                                 "failed", "cancelled", "timed_out" -> {
                                     throw IllegalStateException(
-                                        current.error ?: "Worker build ended with status \${current.status}"
+                                        current.error ?: "Worker build ended with status ${current.status}"
                                     )
                                 }
                             }
@@ -443,14 +443,14 @@ fun LocalBuildScreen() {
 
                         val saved = mutableListOf<String>()
                         for (artifact in result.artifacts) {
-                            status = "Downloading and verifying \${artifact.name}..."
+                            status = "Downloading and verifying ${artifact.name}..."
                             val location = withContext(Dispatchers.IO) {
                                 worker.downloadArtifact(jobId, artifact)
                             }
-                            saved += "\${artifact.name} → $location"
+                            saved += "${artifact.name} → $location"
                             savedArtifacts = saved.toList()
                         }
-                        status = "Build completed. All \${saved.size} artifact(s) downloaded and SHA-256 verified."
+                        status = "Build completed. All ${saved.size} artifact(s) downloaded and SHA-256 verified."
                         output = buildString {
                             appendLine(result.raw)
                             appendLine()
@@ -460,7 +460,7 @@ fun LocalBuildScreen() {
                         notifyBuildFinished(
                             context,
                             successful = true,
-                            detail = "Build completed. \${saved.size} APK/AAB artifact(s) downloaded and verified."
+                            detail = "Build completed. ${saved.size} APK/AAB artifact(s) downloaded and verified."
                         )
                     } catch (error: Exception) {
                         status = error.message ?: "Build request failed"
