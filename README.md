@@ -1,31 +1,71 @@
 # Build Now
 
-Native Android project builder and APK production app.
+Build Now is a native Android project manager with a **local Termux build path**. The intended primary executor is the Android phone itself; GitHub stores source code and is not required to execute Gradle builds.
 
-This repository consolidates the Android application foundation from GitHub-Boss-Pro. It includes its Kotlin/Compose application, GitHub integration, project/code generation, Termux build guidance, multi-module Gradle configuration, and release-signing configuration.
+## Local build flow
 
-## Build the app
+1. Install Termux from a trusted source and configure the local worker in `~/emulator-worker`.
+2. Open Build Now → **Build** (the local builder is also accessible before GitHub login).
+3. Connect to `http://127.0.0.1:8787`, enter the worker token, and check health.
+4. Submit a GitHub HTTPS repository, branch/tag, and Gradle task.
+5. Build Now submits to `POST /v1/builds`, reads worker status/jobs, and polls a submitted job while it runs.
 
-The canonical CI build command is:
+The Android app uses the worker endpoints:
 
-```bash
-gradle :app:assembleDebug --no-daemon
-```
+- `GET /healthz`
+- `GET /v1/status`
+- `GET /v1/builds`
+- `POST /v1/builds`
+- `GET /v1/builds/{jobId}`
 
-The resulting APK is:
+The build request sends the repository URL, ref, and Gradle task. The worker remains responsible for secure checkout, Gradle execution, and artifact production. The app accepts only local loopback worker URLs to avoid sending the worker token to a remote host.
 
-`app/build/outputs/apk/debug/app-debug.apk`
+## Termux start integration
 
-## GitHub build
+The **Start Termux worker** action invokes Termux's `com.termux.RUN_COMMAND` service to start the existing `~/emulator-worker/bin/server.py` process in the background. Termux must be installed, external-app commands must be enabled in Termux, and the RUN_COMMAND permission must be granted. Android may reject external command execution until the user enables that permission.
 
-A push to `main` runs the Android APK workflow. The workflow configures Temurin JDK 21, Android SDK API 35, and Gradle 8.9, then runs the same build command and uploads the APK artifact.
+Expected local worker files:
+
+- `~/emulator-worker/bin/server.py`
+- `~/.config/emulator-worker/projects.json`
+- `~/emulator-worker/logs/server.log`
+
+The configured worker must bind to `127.0.0.1:8787` and have Python, Java 21, Android SDK command-line tools, platform/build tools, and Gradle available. The app does not silently install SDK components or change Termux security settings.
+
+## Build tasks
+
+Examples:
+
+- `:app:assembleDebug`
+- `:app:bundleRelease`
+- `test`
+- `lint`
+- `check`
+
+Use the task supported by the selected project. A successful HTTP response means the worker accepted a job, **not** that the build passed. Verify the terminal job state and real APK/AAB artifact before treating a build as successful.
+
+## Runtime testing boundary
+
+The phone can install and launch its own APK when the worker exposes an install/test path and Android grants the required access. A full Android Virtual Device is not included in this local app integration. Hosted emulator evidence from the separate Emulator project is not evidence of a physical-device test on the user's S24.
 
 ## Signing
 
 Release signing reads `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD` from environment variables or Gradle properties. Never commit signing secrets or keystore files.
 
-## Modules
+## Current implementation status
 
-- `:app` - Android app
-- `:libs` - shared Android library
-- `buildSrc` - project constants and convention plugins
+- [x] Local worker HTTP client and loopback-only URL guard.
+- [x] Local build screen, health/status/jobs display, build submission, and active-job polling.
+- [x] Termux RUN_COMMAND launch request for the existing local worker.
+- [x] Local loopback cleartext network policy; other cleartext hosts remain blocked.
+- [ ] Build and compile verification on the current branch.
+- [ ] Verify the exact local worker request/response contract against the running Termux server.
+- [ ] Real APK and AAB artifact listing, download, SHA-256 verification, and share/install flow.
+- [ ] Runtime smoke test on the installed Build Now app and a physical S24.
+- [ ] Complete local emulator/test harness integration.
+
+**Status: PARTIAL.** Source changes are committed on `feature/local-build-engine`. No Android build or phone runtime test has been performed for this branch yet, so this is not a verified replacement for GitHub Actions.
+
+## Existing GitHub build
+
+The repository's existing GitHub Actions workflow is retained as an optional fallback. It is not the intended primary build executor.
