@@ -104,11 +104,12 @@ private class WorkerCredentialStore(context: Context) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
         val encrypted = cipher.doFinal(token.trim().toByteArray(Charsets.UTF_8))
-        prefs.edit()
+        val persisted = prefs.edit()
             .putString(KEY_BASE_URL, baseUrl.trim().trimEnd('/'))
             .putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
             .putString(KEY_TOKEN, Base64.encodeToString(encrypted, Base64.NO_WRAP))
-            .apply()
+            .commit()
+        check(persisted) { "Could not persist encrypted worker credentials" }
     }
 
     fun load(): WorkerCredentials? {
@@ -561,6 +562,9 @@ fun LocalBuildScreen() {
         else -> null
     }
     val artifactSummary = observedWork?.outputData?.getString("artifactSummary").orEmpty()
+    val workActive = observedWork?.state == WorkInfo.State.ENQUEUED ||
+        observedWork?.state == WorkInfo.State.RUNNING ||
+        observedWork?.state == WorkInfo.State.BLOCKED
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -636,7 +640,7 @@ fun LocalBuildScreen() {
         )
         Text("Supported tasks: assembleDebug, assembleRelease, bundleDebug, bundleRelease.")
         Button(
-            enabled = !busy && connected && repository.startsWith("https://") && task.isNotBlank(),
+            enabled = !busy && !workActive && connected && repository.startsWith("https://") && task.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 scope.launch {
@@ -661,7 +665,9 @@ fun LocalBuildScreen() {
                             ExistingWorkPolicy.KEEP,
                             request
                         )
-                        jobPreferences.edit().putString("last_job_id", submittedId).apply()
+                        check(jobPreferences.edit().putString("last_job_id", submittedId).commit()) {
+                            "Build was submitted, but its local tracking ID could not be saved"
+                        }
                         observedWork = null
                         jobId = submittedId
                         status = "Build queued. You can switch apps; background monitoring and artifact delivery are active."
@@ -675,7 +681,7 @@ fun LocalBuildScreen() {
             }
         ) { Text(if (busy) "Submitting..." else "Build on this phone") }
 
-        if (busy || observedWork?.state == WorkInfo.State.RUNNING || observedWork?.state == WorkInfo.State.ENQUEUED) {
+        if (busy || workActive) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         Text(workMessage ?: status, style = MaterialTheme.typography.bodyMedium)
