@@ -63,7 +63,7 @@ Release signing reads `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KE
 - [ ] Runtime smoke test on the installed Build Now app and a physical S24.
 - [ ] Complete local emulator/test harness integration.
 
-**Status: PARTIAL.** Implementation branch: `feature/local-build-engine`. Source checkpoint before this README update: `967287521b75e1e8a940932cf3feee85811c6af1`. No Android build or phone runtime test has been performed for this branch yet, so this is not a verified replacement for GitHub Actions.
+**Status: PARTIAL.** Implementation branch: `feature/local-build-engine`. Source checkpoint before this README update: `c94cd31779b6503af7103b5a755a1403323349ae`. No Android build or phone runtime test has been performed for this branch yet, so this is not a verified replacement for GitHub Actions.
 
 ## Existing GitHub build
 
