@@ -30,7 +30,7 @@ class LocalBuildClient {
     fun status(baseUrl: String, token: String) = get(baseUrl, "/v1/status", token)
     fun builds(baseUrl: String, token: String) = get(baseUrl, "/v1/builds", token)
 
-    fun build(baseUrl: String, token: String, repository: String, ref: String, task: String): WorkerReply {
+    fun build(baseUrl: String, token: String, repository: String, task: String): WorkerReply {
         val payload = JSONObject().apply {
             put("repository", repository)
             put("task", task)
