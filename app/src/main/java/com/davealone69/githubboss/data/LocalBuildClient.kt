@@ -32,19 +32,11 @@ class LocalBuildClient {
 
     fun build(baseUrl: String, token: String, repository: String, ref: String, task: String): WorkerReply {
         val payload = JSONObject().apply {
-            put("repo_url", repository)
-            put("repository_url", repository)
             put("repository", repository)
-            put("repo", repository)
-            put("ref", ref)
             put("task", task)
-            put("gradle_task", task)
         }
         return request(baseUrl, "/v1/builds", token, "POST", payload.toString())
     }
-
-    fun detail(baseUrl: String, token: String, id: String) =
-        get(baseUrl, "/v1/builds/${id.trim()}", token)
 
     private fun get(baseUrl: String, path: String, token: String) =
         request(baseUrl, path, token, "GET", null)
