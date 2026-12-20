@@ -160,7 +160,7 @@ private class LocalBuildClient(
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.MINUTES)
         .writeTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(15, TimeUnit.MINUTES)
+        .callTimeout(30, TimeUnit.MINUTES)
         .build()
 
     private fun request(path: String, method: String = "GET", body: String? = null): String {
@@ -405,7 +405,7 @@ class LocalBuildPollingWorker(
             ?: return Result.failure(workDataOf("message" to "Saved worker credentials are unavailable. Test the worker again."))
 
         val client = LocalBuildClient(applicationContext, credentials.baseUrl, credentials.token)
-        val deadline = System.currentTimeMillis() + 65L * 60L * 1000L
+        val deadline = System.currentTimeMillis() + 80L * 60L * 1000L
 
         try {
             setForeground(foregroundInfo("Waiting for the Termux worker..."))
@@ -452,7 +452,7 @@ class LocalBuildPollingWorker(
                 }
                 delay(3000)
             }
-            val message = "Build monitoring timed out after 65 minutes"
+            val message = "Build monitoring timed out after 80 minutes"
             notifyBuildFinished(applicationContext, false, message)
             return Result.failure(workDataOf("message" to message))
         } catch (cancelled: CancellationException) {
@@ -601,7 +601,7 @@ fun LocalBuildScreen() {
                         busy = true
                         try {
                             val result = withContext(Dispatchers.IO) { currentClient().testWorker() }
-                            credentialStore.save(baseUrl, token)
+                            withContext(Dispatchers.IO) { credentialStore.save(baseUrl, token) }
                             output = result
                             connected = true
                             status = "Worker authenticated and build execution is enabled"
@@ -655,7 +655,7 @@ fun LocalBuildScreen() {
                         require(submittedId.matches(Regex("[0-9a-fA-F-]{36}"))) {
                             "Worker accepted the request but returned an invalid build ID"
                         }
-                        credentialStore.save(baseUrl, token)
+                        withContext(Dispatchers.IO) { credentialStore.save(baseUrl, token) }
                         val request = OneTimeWorkRequestBuilder<LocalBuildPollingWorker>()
                             .setInputData(workDataOf("jobId" to submittedId))
                             .addTag("build-now")
