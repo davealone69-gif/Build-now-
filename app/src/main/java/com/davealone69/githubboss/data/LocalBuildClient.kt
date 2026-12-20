@@ -1,6 +1,7 @@
 package com.davealone69.githubboss.data
 
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -49,12 +50,17 @@ class LocalBuildClient {
         request(baseUrl, path, token, "GET", null)
 
     private fun request(baseUrl: String, path: String, token: String, method: String, body: String?): WorkerReply {
-        val root = baseUrl.trim().trimEnd('/')
-        if (!root.startsWith("http://127.0.0.1:") && !root.startsWith("http://localhost:")) {
-            return WorkerReply(false, 0, "", "For local builds, use the Termux loopback address, normally http://127.0.0.1:8787")
+        val parsed = baseUrl.trim().toHttpUrlOrNull()
+        if (parsed == null || parsed.scheme != "http" ||
+            parsed.host !in setOf("127.0.0.1", "localhost") ||
+            parsed.encodedPath != "/" || parsed.query != null || parsed.fragment != null ||
+            parsed.username.isNotEmpty() || parsed.password.isNotEmpty()
+        ) {
+            return WorkerReply(false, 0, "", "For local builds, use http://127.0.0.1:8787 or http://localhost:8787")
         }
         return try {
-            val builder = Request.Builder().url(root + path).header("Accept", "application/json")
+            val target = parsed.newBuilder().addPathSegments(path.trimStart('/')).build()
+            val builder = Request.Builder().url(target).header("Accept", "application/json")
             if (token.isNotBlank()) builder.header("Authorization", "Bearer ${token.trim()}")
             when (method) {
                 "POST" -> builder.post((body ?: "{}").toRequestBody("application/json; charset=utf-8".toMediaType()))
