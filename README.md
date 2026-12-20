@@ -16,9 +16,9 @@ The Android app uses the worker endpoints:
 - `GET /v1/status`
 - `GET /v1/builds`
 - `POST /v1/builds`
-- `GET /v1/builds/{jobId}`
+- `GET /v1/builds` (the app refreshes this list to follow queued/running jobs)
 
-The build request sends the repository URL, ref, and Gradle task. The worker remains responsible for secure checkout, Gradle execution, and artifact production. The app accepts only local loopback worker URLs to avoid sending the worker token to a remote host.
+The build request sends the exact worker-supported JSON fields `repository` and `task`. The current worker clones the repository default branch; branch/ref selection is not yet supported by its verified API. The worker remains responsible for secure checkout, Gradle execution, and artifact production. The app accepts only local loopback worker URLs to avoid sending the worker token to a remote host.
 
 ## Termux start integration
 
@@ -36,11 +36,10 @@ The configured worker must bind to `127.0.0.1:8787` and have Python, Java 21, An
 
 Examples:
 
-- `:app:assembleDebug`
-- `:app:bundleRelease`
-- `test`
-- `lint`
-- `check`
+- `assembleDebug`
+- `assembleRelease`
+- `bundleDebug`
+- `bundleRelease`
 
 Use the task supported by the selected project. A successful HTTP response means the worker accepted a job, **not** that the build passed. Verify the terminal job state and real APK/AAB artifact before treating a build as successful.
 
@@ -64,7 +63,7 @@ Release signing reads `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KE
 - [ ] Runtime smoke test on the installed Build Now app and a physical S24.
 - [ ] Complete local emulator/test harness integration.
 
-**Status: PARTIAL.** Source changes are committed on `feature/local-build-engine`. No Android build or phone runtime test has been performed for this branch yet, so this is not a verified replacement for GitHub Actions.
+**Status: PARTIAL.** Implementation branch: `feature/local-build-engine`. Source checkpoint before this README update: `17bd0a7d1a3b11b821a7ad0335c7c9680e061da6`. No Android build or phone runtime test has been performed for this branch yet, so this is not a verified replacement for GitHub Actions.
 
 ## Existing GitHub build
 
