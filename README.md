@@ -8,23 +8,27 @@ Build Now sends build jobs to the Termux worker running on the same Android phon
 
 1. Start the existing authenticated worker in Termux at `127.0.0.1:8787`.
 2. Open Build Now and enter the worker bearer token.
-3. Test the worker connection.
-4. Enter a Git HTTPS repository URL and a Gradle task such as `assembleDebug` or `bundleRelease`.
-5. Start the build. The worker clones the repository and runs Gradle on the phone.
+3. Tap **Test worker**. The app checks the authenticated `/v1/status` response and confirms build execution is enabled.
+4. Enter a Git HTTPS repository URL and a supported Gradle task: `assembleDebug`, `assembleRelease`, `bundleDebug`, or `bundleRelease`.
+5. Tap **Build on this phone**. The worker clones the repository and runs Gradle locally on the phone.
 
-The client uses the existing worker protocol:
-- `GET /v1/status`
-- `POST /v1/build` with JSON `{"repository":"https://github.com/owner/repo.git","task":"assembleDebug"}`
-- `GET /v1/builds`
+The client uses the worker's implemented protocol:
 
-The worker token is entered into the app for the current session and is not persisted by this implementation.
+- `GET /v1/status` — authenticated worker capability check.
+- `POST /v1/build` — submit a build with `repository` and `task`; returns HTTP 202 and a job ID.
+- `GET /v1/builds/{id}` — poll that exact job until `success` or `failed`.
+- `GET /v1/artifacts/{id}/{filename}` — download each APK/AAB from the completed job.
+
+When a build succeeds, Build Now downloads the discovered APK/AAB files to `Downloads/Build Now`. It verifies both the byte count and SHA-256 against the worker's artifact metadata before accepting the download. A completion notification is posted when Android notification permission is granted.
+
+The worker token is entered into the app for the current session and is not persisted by this implementation. The worker must already be running in Termux; Build Now does not start Termux processes itself.
 
 ## Current scope and limitations
 
-- **Implemented in source:** authenticated worker connection, local build submission, and worker build-list retrieval.
-- **Not implemented:** selecting a project directory from phone storage, uploading a local project archive, per-job log streaming, cancellation, and downloading artifacts into phone storage. The current worker API does not expose those operations.
-- **Not verified:** Android build of this feature branch and runtime connection from the installed S24 app.
-- The worker must be running and authenticated. The app cannot start a Termux process itself.
+- **Implemented in source:** authenticated worker test, local build submission, exact-job polling, completion/failure handling, APK/AAB download, file-size verification, SHA-256 verification, and completion notifications.
+- **Not implemented:** selecting a project directory from phone storage, uploading a local project archive, per-job Gradle log streaming, build cancellation, or durable polling after Android kills the Build Now app.
+- **Not verified:** Android build of this feature branch and runtime connection/download from the installed S24 app.
+- The worker binds to loopback and the app restricts its HTTP client to `127.0.0.1:8787` or `localhost:8787`.
 
 ## Build the Build Now app
 
