@@ -167,8 +167,7 @@ fun LocalBuildScreen() {
                 Text("Examples: :app:assembleDebug, :app:bundleRelease, test, lint, check", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(
                     onClick = {
-                        val validUrl = repository.trim().startsWith("https://github.com/") &&
-                            repository.trim().endsWith(".git").not().let { true }
+                        val validUrl = repository.trim().matches(Regex("https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\\.git)?/?"))
                         val validTask = task.trim().matches(Regex("[A-Za-z0-9_:.-]{1,120}"))
                         if (!validUrl || !validTask || ref.isBlank()) {
                             message = "Enter a GitHub HTTPS repository, branch/ref and a valid Gradle task."
