@@ -58,12 +58,12 @@ Release signing reads `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KE
 - [x] Termux RUN_COMMAND launch request for the existing local worker.
 - [x] Local loopback cleartext network policy; other cleartext hosts remain blocked.
 - [ ] Build and compile verification on the current branch.
-- [ ] Verify the exact local worker request/response contract against the running Termux server.
+- [x] Match the known local worker contract: Bearer token, `repository` + `task` POST body, and `/v1/builds` job-list polling.
 - [ ] Real APK and AAB artifact listing, download, SHA-256 verification, and share/install flow.
 - [ ] Runtime smoke test on the installed Build Now app and a physical S24.
 - [ ] Complete local emulator/test harness integration.
 
-**Status: PARTIAL.** Implementation branch: `feature/local-build-engine`. Source checkpoint before this README update: `17bd0a7d1a3b11b821a7ad0335c7c9680e061da6`. No Android build or phone runtime test has been performed for this branch yet, so this is not a verified replacement for GitHub Actions.
+**Status: PARTIAL.** Implementation branch: `feature/local-build-engine`. Source checkpoint before this README update: `967287521b75e1e8a940932cf3feee85811c6af1`. No Android build or phone runtime test has been performed for this branch yet, so this is not a verified replacement for GitHub Actions.
 
 ## Existing GitHub build
 
