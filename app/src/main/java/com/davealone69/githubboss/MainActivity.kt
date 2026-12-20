@@ -13,6 +13,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Help
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
@@ -51,7 +52,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class AppTab { Repos, Builder, Help }
+private enum class AppTab { Repos, Builder, LocalBuild, Help }
 
 @Composable
 fun GitHubBossApp(viewModel: GitHubViewModel) {
@@ -86,6 +87,12 @@ fun GitHubBossApp(viewModel: GitHubViewModel) {
                             label = { Text("Builder") }
                         )
                         NavigationBarItem(
+                            selected = tab == AppTab.LocalBuild,
+                            onClick = { tab = AppTab.LocalBuild },
+                            icon = { Icon(Icons.Default.Build, contentDescription = "Build Now") },
+                            label = { Text("Build Now") }
+                        )
+                        NavigationBarItem(
                             selected = tab == AppTab.Help,
                             onClick = { tab = AppTab.Help },
                             icon = { Icon(Icons.Default.Help, contentDescription = "Help") },
@@ -103,6 +110,7 @@ fun GitHubBossApp(viewModel: GitHubViewModel) {
                             onLogout = { viewModel.logout() }
                         )
                         AppTab.Builder -> BuilderScreen(viewModel = viewModel)
+                        AppTab.LocalBuild -> LocalBuildScreen()
                         AppTab.Help -> HelpScreen(viewModel = viewModel)
                     }
                 }
