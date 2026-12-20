@@ -19,15 +19,15 @@ The client uses the worker's implemented protocol:
 - `GET /v1/builds/{id}` — poll that exact job until `success` or `failed`.
 - `GET /v1/artifacts/{id}/{filename}` — download each APK/AAB from the completed job.
 
-When a build succeeds, Build Now downloads the discovered APK/AAB files to `Downloads/Build Now`. It verifies both the byte count and SHA-256 against the worker's artifact metadata before accepting the download. A completion notification is posted when Android notification permission is granted.
+Build monitoring runs as a WorkManager foreground task. You can switch to another app while it polls the Termux worker, downloads the APK/AAB, verifies file size and SHA-256, and posts a completion notification. Android notification permission is requested by the app. WorkManager survives ordinary app process recreation; force-stopping or clearing Build Now data stops/removes its work and credentials.
 
-The worker token is entered into the app for the current session and is not persisted by this implementation. The worker must already be running in Termux; Build Now does not start Termux processes itself.
+The worker token is encrypted with an AES-GCM key held by Android Keystore. The token is never put into WorkManager input data. The worker must already be running in Termux; Build Now does not start Termux processes itself.
 
 ## Current scope and limitations
 
-- **Implemented in source:** authenticated worker test, local build submission, exact-job polling, completion/failure handling, APK/AAB download, file-size verification, SHA-256 verification, and completion notifications.
-- **Not implemented:** selecting a project directory from phone storage, uploading a local project archive, per-job Gradle log streaming, build cancellation, or durable polling after Android kills the Build Now app.
-- **Not verified:** Android build of this feature branch and runtime connection/download from the installed S24 app.
+- **Implemented in source:** authenticated worker test, encrypted worker credential storage, local build submission, persistent background polling, completion/failure handling, APK/AAB download to `Downloads/Build Now`, file-size verification, SHA-256 verification, and completion notifications.
+- **Not implemented:** selecting a project directory from phone storage, uploading a local project archive, per-job Gradle log streaming, and build cancellation.
+- **Not verified:** Android build of this feature branch and runtime connection/background download from the installed S24 app.
 - The worker binds to loopback and the app restricts its HTTP client to `127.0.0.1:8787` or `localhost:8787`.
 
 ## Build the Build Now app
