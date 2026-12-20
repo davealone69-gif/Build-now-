@@ -241,6 +241,13 @@ private class LocalBuildClient(
         )
     }
 
+    fun getBuildLog(jobId: String): String {
+        require(jobId.matches(Regex("[0-9a-fA-F-]{36}"))) { "Worker returned an invalid build ID" }
+        val raw = request("/v1/builds/$jobId/log")
+        val json = runCatching { JSONObject(raw) }.getOrNull()
+        return json?.optString("log")?.takeIf { it.isNotBlank() } ?: raw
+    }
+
     fun downloadArtifact(jobId: String, artifact: WorkerArtifact): String {
         require(artifact.name.isNotBlank() && File(artifact.name).name == artifact.name) {
             "Worker returned an unsafe artifact filename"
@@ -714,5 +721,8 @@ fun LocalBuildScreen() {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        BuildDoctorPanel(jobId = jobId, onFetchLog = { id ->
+            withContext(Dispatchers.IO) { currentClient().getBuildLog(id) }
+        })
     }
 }
