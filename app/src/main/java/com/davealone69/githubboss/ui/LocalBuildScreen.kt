@@ -178,9 +178,9 @@ private class LocalBuildClient(
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, artifact.name)
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, artifact.name)
                     put(
-                        MediaStore.Downloads.MIME_TYPE,
+                        MediaStore.MediaColumns.MIME_TYPE,
                         if (artifact.type.equals("apk", true)) {
                             "application/vnd.android.package-archive"
                         } else {
@@ -188,10 +188,10 @@ private class LocalBuildClient(
                         }
                     )
                     put(
-                        MediaStore.Downloads.RELATIVE_PATH,
+                        MediaStore.MediaColumns.RELATIVE_PATH,
                         Environment.DIRECTORY_DOWNLOADS + "/Build Now"
                     )
-                    put(MediaStore.Downloads.IS_PENDING, 1)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
                 val resolver = context.contentResolver
                 val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
@@ -213,7 +213,7 @@ private class LocalBuildClient(
                     verifyArtifact(artifact, bytesWritten, digest)
                     resolver.update(
                         uri,
-                        ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) },
+                        ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
                         null,
                         null
                     )
@@ -307,14 +307,6 @@ fun LocalBuildScreen() {
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
-    val client = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.MINUTES)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .callTimeout(15, TimeUnit.MINUTES)
-            .build()
-    }
     var baseUrl by remember { mutableStateOf("http://127.0.0.1:8787") }
     var token by remember { mutableStateOf("") }
     var repository by remember { mutableStateOf("") }
