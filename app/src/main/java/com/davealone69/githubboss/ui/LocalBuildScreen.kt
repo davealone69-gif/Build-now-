@@ -50,7 +50,7 @@ private const val KEY_URL = "url"
 private const val KEY_TOKEN = "token"
 
 @Composable
-fun LocalBuildScreen() {
+fun LocalBuildScreen(onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     val client = remember { LocalBuildClient() }
@@ -93,6 +93,15 @@ fun LocalBuildScreen() {
         }
     }
 
+    LaunchedEffect(Unit) {
+        val initialHealth = withContext(Dispatchers.IO) { client.health(workerUrl, workerToken) }
+        if (!initialHealth.ok) {
+            launchTermuxWorker(context)
+            delay(1500)
+        }
+        refreshWorker()
+    }
+
     LaunchedEffect(activeJobId) {
         val id = activeJobId ?: return@LaunchedEffect
         while (true) {
@@ -120,6 +129,9 @@ fun LocalBuildScreen() {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (onBack != null) {
+            TextButton(onClick = onBack) { Text("Back to GitHub login") }
+        }
         Text("Local Android Build Engine", style = MaterialTheme.typography.headlineSmall)
         Text(
             "Build APKs and AABs on this phone using the Termux worker. GitHub is used only to fetch source code, not to run the build.",
