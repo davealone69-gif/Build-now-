@@ -1,5 +1,17 @@
 # Build Now
 
+## Current checkpoint — 2026-12-21
+
+- **Active branch:** `feature/local-termux-build-engine` (22 commits ahead of `main`, no divergence).
+- **Implementation checkpoint:** `f8aedd3bdcad6c4be3cac645e056a846862398cb`.
+- **Status:** **PARTIAL** — local worker submission, exact-job tracking, background monitoring, artifact retrieval and checksum validation are implemented in source.
+- **Build verification:** **UNVERIFIED** — this source revision has not yet completed a Gradle build.
+- **S24 runtime verification:** **UNVERIFIED** — the updated APK has not yet been installed and tested against the live Termux worker.
+- **Hosted builds:** none dispatched for this integration.
+- **Next gate:** build and install this branch on the S24, test the worker connection, run a real repository build, and verify the downloaded APK/AAB plus completion notification.
+
+---
+
 Native Android project builder with a local Termux build-worker client.
 
 ## Local build engine
