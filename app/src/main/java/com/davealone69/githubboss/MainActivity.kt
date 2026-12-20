@@ -131,7 +131,7 @@ fun LoginScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("GitHub Boss Pro") })
+            TopAppBar(title = { Text("Build Now") })
         }
     ) { padding ->
         Column(
