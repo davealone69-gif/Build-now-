@@ -19,7 +19,7 @@ The client uses the worker's implemented protocol:
 - `GET /v1/builds/{id}` — poll that exact job until `success` or `failed`.
 - `GET /v1/artifacts/{id}/{filename}` — download each APK/AAB from the completed job.
 
-Build monitoring runs as a WorkManager foreground task. You can switch to another app while it polls the Termux worker, downloads the APK/AAB, verifies file size and SHA-256, and posts a completion notification. Android notification permission is requested by the app. WorkManager survives ordinary app process recreation; force-stopping or clearing Build Now data stops/removes its work and credentials.
+Build monitoring runs as a WorkManager foreground task. You can switch to another app while it polls the Termux worker, downloads the APK/AAB, verifies file size and SHA-256, and posts a completion notification. Android notification permission is requested by the app. WorkManager survives ordinary app process recreation. Android force-stop prevents scheduled work from running until the app is opened again; clearing Build Now data removes its work and encrypted credentials.
 
 The worker token is encrypted with an AES-GCM key held by Android Keystore. The token is never put into WorkManager input data. The worker must already be running in Termux; Build Now does not start Termux processes itself.
 
