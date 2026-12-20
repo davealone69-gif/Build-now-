@@ -201,10 +201,31 @@ private class LocalBuildClient(
         return status.toString(2)
     }
 
-    fun submitBuild(repository: String, task: String): WorkerBuild {
+    fun submitBuild(repository: String, task: String, ref: String, projectDir: String): WorkerBuild {
+        val repo = repository.trim()
+        require(repo.startsWith("https://") && Uri.parse(repo).host in setOf("github.com", "www.github.com")) {
+            "Enter a valid HTTPS GitHub repository URL"
+        }
+        require(task in SUPPORTED_BUILD_TASKS) { "Choose one of the supported Gradle tasks" }
+        val branchRef = ref.trim()
+        require(branchRef.isEmpty() || (
+            branchRef.length <= 240 &&
+                branchRef.matches(Regex("[A-Za-z0-9][A-Za-z0-9._/-]*")) &&
+                !branchRef.contains("..") && !branchRef.endsWith("/")
+            )) { "Branch or tag contains unsupported characters" }
+        val root = projectDir.trim().trim('/')
+        require(root.isEmpty() || (
+            root.length <= 240 &&
+                root.split('/').all { it.isNotBlank() && it != "." && it != ".." } &&
+                root.matches(Regex("[A-Za-z0-9._/-]+"))
+            )) { "Project directory must be a safe relative path inside the repository" }
         val payload = JSONObject()
-            .put("repository", repository.trim())
-            .put("task", task.trim())
+            .put("repository", repo)
+            .put("task", task)
+            .apply {
+                if (branchRef.isNotEmpty()) put("ref", branchRef)
+                if (root.isNotEmpty()) put("project_dir", root)
+            }
             .toString()
         return parseBuild(request("/v1/build", "POST", payload))
     }
@@ -498,6 +519,9 @@ class LocalBuildPollingWorker(
     }
 }
 
+private val SUPPORTED_BUILD_TASKS = setOf(
+    "assembleDebug", "assembleRelease", "bundleDebug", "bundleRelease"
+)
 private const val BUILD_CHANNEL_ID = "build_now"
 private const val BUILD_RESULT_NOTIFICATION_ID = 4107
 private const val BUILD_FOREGROUND_NOTIFICATION_ID = 4108
@@ -523,6 +547,8 @@ fun LocalBuildScreen() {
     var baseUrl by remember { mutableStateOf(savedCredentials?.baseUrl ?: "http://127.0.0.1:8787") }
     var token by remember { mutableStateOf(savedCredentials?.token.orEmpty()) }
     var repository by remember { mutableStateOf("") }
+    var ref by remember { mutableStateOf("") }
+    var projectDir by remember { mutableStateOf("") }
     var task by remember { mutableStateOf("assembleDebug") }
     var status by remember { mutableStateOf("Worker not checked") }
     var output by remember { mutableStateOf("") }
@@ -639,15 +665,47 @@ fun LocalBuildScreen() {
             singleLine = true
         )
         OutlinedTextField(
-            value = task,
-            onValueChange = { task = it },
-            label = { Text("Gradle task") },
+            value = ref,
+            onValueChange = { ref = it },
+            label = { Text("Branch or tag (optional)") },
+            placeholder = { Text("main") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
-        Text("Supported tasks: assembleDebug, assembleRelease, bundleDebug, bundleRelease.")
+        OutlinedTextField(
+            value = projectDir,
+            onValueChange = { projectDir = it },
+            label = { Text("Project directory (optional)") },
+            placeholder = { Text("android/app or repository root") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+        Text("Gradle task")
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(
+                listOf("assembleDebug", "assembleRelease"),
+                listOf("bundleDebug", "bundleRelease")
+            ).forEach { rowOptions ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowOptions.forEach { option ->
+                        FilterChip(
+                            selected = task == option,
+                            onClick = { task = option },
+                            label = {
+                                Text(
+                                    (if (option.startsWith("bundle")) "AAB " else "APK ") +
+                                        option.removePrefix("assemble").removePrefix("bundle")
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        Text("Build APK or AAB from the selected branch/tag and optional project subdirectory.")
         Button(
-            enabled = !busy && !workActive && connected && repository.startsWith("https://") && task.isNotBlank(),
+            enabled = !busy && !workActive && connected && repository.startsWith("https://") &&
+                task in SUPPORTED_BUILD_TASKS,
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 scope.launch {
@@ -656,7 +714,7 @@ fun LocalBuildScreen() {
                     try {
                         val worker = currentClient()
                         val submitted = withContext(Dispatchers.IO) {
-                            worker.submitBuild(repository, task)
+                            worker.submitBuild(repository, task, ref, projectDir)
                         }
                         val submittedId = submitted.id
                         require(submittedId.matches(Regex("[0-9a-fA-F-]{36}"))) {
