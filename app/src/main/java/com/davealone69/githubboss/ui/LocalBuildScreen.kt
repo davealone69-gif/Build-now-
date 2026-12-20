@@ -72,21 +72,6 @@ fun LocalBuildScreen(onBack: (() -> Unit)? = null) {
             .putString(KEY_TOKEN, workerToken.trim()).apply()
     }
 
-    fun startWorkerIfNeeded() {
-        scope.launch {
-            val health = withContext(Dispatchers.IO) { client.health(workerUrl, workerToken) }
-            if (health.ok) {
-                healthText = "ONLINE · HTTP ${health.httpCode}"
-                message = "Termux worker is already running."
-            } else {
-                launchTermuxWorker(context)
-                message = "Start requested. Checking the worker…"
-                delay(1500)
-                refreshWorker()
-            }
-        }
-    }
-
     fun refreshWorker() {
         scope.launch {
             busy = true
@@ -104,6 +89,21 @@ fun LocalBuildScreen(onBack: (() -> Unit)? = null) {
                 message = health.error ?: "Start the Termux worker and retry."
             }
             busy = false
+        }
+    }
+
+    fun startWorkerIfNeeded() {
+        scope.launch {
+            val health = withContext(Dispatchers.IO) { client.health(workerUrl, workerToken) }
+            if (health.ok) {
+                healthText = "ONLINE · HTTP ${health.httpCode}"
+                message = "Termux worker is already running."
+            } else {
+                launchTermuxWorker(context)
+                message = "Start requested. Checking the worker…"
+                delay(1500)
+                refreshWorker()
+            }
         }
     }
 
