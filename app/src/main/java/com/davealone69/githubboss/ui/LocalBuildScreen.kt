@@ -59,8 +59,7 @@ fun LocalBuildScreen(onBack: (() -> Unit)? = null) {
     var workerUrl by remember { mutableStateOf(prefs.getString(KEY_URL, "http://127.0.0.1:8787") ?: "http://127.0.0.1:8787") }
     var workerToken by remember { mutableStateOf(prefs.getString(KEY_TOKEN, "") ?: "") }
     var repository by remember { mutableStateOf("") }
-    var ref by remember { mutableStateOf("main") }
-    var task by remember { mutableStateOf(":app:assembleDebug") }
+    var task by remember { mutableStateOf("assembleDebug") }
     var busy by remember { mutableStateOf(false) }
     var healthText by remember { mutableStateOf("Not checked") }
     var statusText by remember { mutableStateOf("Connect to your Termux worker to see its capabilities.") }
@@ -106,13 +105,15 @@ fun LocalBuildScreen(onBack: (() -> Unit)? = null) {
         val id = activeJobId ?: return@LaunchedEffect
         while (true) {
             delay(5000)
-            val result = withContext(Dispatchers.IO) { client.detail(workerUrl, workerToken, id) }
+            val result = withContext(Dispatchers.IO) { client.builds(workerUrl, workerToken) }
             if (result.ok) {
-                val raw = LocalBuildClient.pretty(result.body)
-                jobsText = raw
+                jobsText = LocalBuildClient.pretty(result.body)
                 val state = runCatching {
-                    val json = JSONObject(result.body)
-                    (json.optString("status") + " " + json.optString("state")).lowercase()
+                    val jobs = JSONObject(result.body).optJSONArray("builds") ?: JSONArray()
+                    (0 until jobs.length()).asSequence()
+                        .mapNotNull { jobs.optJSONObject(it) }
+                        .firstOrNull { it.optString("id") == id }
+                        ?.optString("status").orEmpty().lowercase()
                 }.getOrDefault("")
                 if (listOf("success", "succeeded", "failed", "cancelled", "canceled").any { state.contains(it) }) {
                     message = "Job $id finished: $state"
@@ -120,7 +121,7 @@ fun LocalBuildScreen(onBack: (() -> Unit)? = null) {
                     break
                 }
             } else {
-                message = result.error ?: "Could not refresh job $id"
+                message = result.error ?: "Could not refresh jobs for $id"
             }
         }
     }
@@ -134,7 +135,7 @@ fun LocalBuildScreen(onBack: (() -> Unit)? = null) {
         }
         Text("Local Android Build Engine", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Build APKs and AABs on this phone using the Termux worker. GitHub is used only to fetch source code, not to run the build.",
+            "Build APKs and AABs on this phone using the Termux worker. GitHub supplies the source; Gradle runs locally on this phone. The worker currently builds its repository default branch.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -148,7 +149,7 @@ fun LocalBuildScreen(onBack: (() -> Unit)? = null) {
                 )
                 OutlinedTextField(
                     value = workerToken, onValueChange = { workerToken = it },
-                    label = { Text("Worker access token") }, singleLine = true,
+                    label = { Text("Worker token from ~/.config/emulator-worker/token") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth()
                 )
                 Text("Health: $healthText", style = MaterialTheme.typography.bodyMedium)
@@ -174,22 +175,21 @@ fun LocalBuildScreen(onBack: (() -> Unit)? = null) {
                     placeholder = { Text("https://github.com/owner/project.git") },
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(value = ref, onValueChange = { ref = it }, label = { Text("Branch or tag") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = task, onValueChange = { task = it }, label = { Text("Gradle task") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Text("Examples: :app:assembleDebug, :app:bundleRelease, test, lint, check", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Worker tasks: assembleDebug, assembleRelease, bundleDebug, bundleRelease", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(
                     onClick = {
                         val validUrl = repository.trim().matches(Regex("https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\\.git)?/?"))
-                        val validTask = task.trim().matches(Regex("[A-Za-z0-9_:.-]{1,120}"))
-                        if (!validUrl || !validTask || ref.isBlank()) {
-                            message = "Enter a GitHub HTTPS repository, branch/ref and a valid Gradle task."
+                        val validTask = task.trim() in setOf("assembleDebug", "assembleRelease", "bundleDebug", "bundleRelease")
+                        if (!validUrl || !validTask) {
+                            message = "Enter a GitHub HTTPS repository and one of the four tasks supported by this worker."
                         } else {
                             scope.launch {
                                 busy = true
                                 saveSettings()
                                 message = "Submitting build to the local worker…"
                                 val result = withContext(Dispatchers.IO) {
-                                    client.build(workerUrl, workerToken, repository.trim(), ref.trim(), task.trim())
+                                    client.build(workerUrl, workerToken, repository.trim(), task.trim())
                                 }
                                 busy = false
                                 if (result.ok) {
