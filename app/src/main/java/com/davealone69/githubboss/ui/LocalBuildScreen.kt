@@ -6,10 +6,14 @@ import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -23,6 +27,15 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -34,8 +47,14 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.security.KeyStore
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 private data class WorkerArtifact(
     val name: String,
@@ -52,6 +71,75 @@ private data class WorkerBuild(
     val raw: String
 )
 
+private data class WorkerCredentials(
+    val baseUrl: String,
+    val token: String
+)
+
+/** Stores the worker token encrypted with a non-exportable Android Keystore key. */
+private class WorkerCredentialStore(context: Context) {
+    private val prefs = context.getSharedPreferences("local_worker_credentials", Context.MODE_PRIVATE)
+
+    private fun secretKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (!keyStore.containsAlias(KEY_ALIAS)) {
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            generator.init(
+                KeyGenParameterSpec.Builder(
+                    KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setRandomizedEncryptionRequired(true)
+                    .build()
+            )
+            generator.generateKey()
+        }
+        return keyStore.getKey(KEY_ALIAS, null) as SecretKey
+    }
+
+    fun save(baseUrl: String, token: String) {
+        require(token.isNotBlank()) { "Worker access token is required" }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        val encrypted = cipher.doFinal(token.trim().toByteArray(Charsets.UTF_8))
+        prefs.edit()
+            .putString(KEY_BASE_URL, baseUrl.trim().trimEnd('/'))
+            .putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            .putString(KEY_TOKEN, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            .apply()
+    }
+
+    fun load(): WorkerCredentials? {
+        val baseUrl = prefs.getString(KEY_BASE_URL, null) ?: return null
+        val ivText = prefs.getString(KEY_IV, null) ?: return null
+        val tokenText = prefs.getString(KEY_TOKEN, null) ?: return null
+        return try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            val iv = Base64.decode(ivText, Base64.NO_WRAP)
+            val encrypted = Base64.decode(tokenText, Base64.NO_WRAP)
+            cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
+            val token = String(cipher.doFinal(encrypted), Charsets.UTF_8)
+            WorkerCredentials(baseUrl, token).takeIf { token.isNotBlank() }
+        } catch (_: Exception) {
+            clear()
+            null
+        }
+    }
+
+    fun clear() {
+        prefs.edit().clear().apply()
+    }
+
+    companion object {
+        private const val KEY_ALIAS = "build_now_local_worker_token"
+        private const val KEY_BASE_URL = "base_url"
+        private const val KEY_IV = "token_iv"
+        private const val KEY_TOKEN = "token_ciphertext"
+    }
+}
+
 private class LocalBuildClient(
     private val context: Context,
     baseUrl: String,
@@ -62,7 +150,9 @@ private class LocalBuildClient(
         require(uri.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost")) {
             "Worker address must use http://127.0.0.1:8787 or http://localhost:8787"
         }
-        require(uri.port == 8787) { "Worker must use port 8787" }
+        require(uri.port == 8787 && uri.encodedPath.isNullOrEmpty() && uri.query == null && uri.fragment == null) {
+            "Worker address must be the local service root on port 8787"
+        }
     }
 
     private val http = OkHttpClient.Builder()
@@ -271,25 +361,28 @@ private class LocalBuildClient(
     }
 }
 
-private fun notifyBuildFinished(context: Context, successful: Boolean, detail: String) {
-    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-    val channelId = "build_now_results"
+private fun ensureBuildNotificationChannel(context: Context) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(
             NotificationChannel(
-                channelId,
-                "Build Now results",
+                BUILD_CHANNEL_ID,
+                "Build Now",
                 NotificationManager.IMPORTANCE_DEFAULT
             )
         )
     }
+}
+
+private fun notifyBuildFinished(context: Context, successful: Boolean, detail: String) {
     if (
         Build.VERSION.SDK_INT >= 33 &&
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
         PackageManager.PERMISSION_GRANTED
     ) return
-
-    val notification = NotificationCompat.Builder(context, channelId)
+    ensureBuildNotificationChannel(context)
+    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    val notification = NotificationCompat.Builder(context, BUILD_CHANNEL_ID)
         .setSmallIcon(android.R.drawable.stat_sys_download_done)
         .setContentTitle(if (successful) "Phone build completed" else "Phone build failed")
         .setContentText(detail.take(180))
@@ -297,25 +390,138 @@ private fun notifyBuildFinished(context: Context, successful: Boolean, detail: S
         .setAutoCancel(true)
         .setPriority(NotificationCompat.PRIORITY_DEFAULT)
         .build()
-    manager.notify(4107, notification)
+    manager.notify(BUILD_RESULT_NOTIFICATION_ID, notification)
 }
+
+class LocalBuildPollingWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
+    override suspend fun doWork(): Result {
+        val jobId = inputData.getString("jobId")
+            ?: return Result.failure(workDataOf("message" to "Missing build ID"))
+        val credentials = WorkerCredentialStore(applicationContext).load()
+            ?: return Result.failure(workDataOf("message" to "Saved worker credentials are unavailable. Test the worker again."))
+
+        val client = LocalBuildClient(applicationContext, credentials.baseUrl, credentials.token)
+        val deadline = System.currentTimeMillis() + 65L * 60L * 1000L
+
+        try {
+            setForeground(foregroundInfo("Waiting for the Termux worker..."))
+            while (System.currentTimeMillis() < deadline) {
+                if (isStopped) return Result.failure(workDataOf("message" to "Build monitoring was stopped"))
+                val build = withContext(Dispatchers.IO) { client.getBuild(jobId) }
+                val detail = "Build $jobId: ${build.status}"
+                setProgress(workDataOf("status" to build.status, "message" to detail))
+                setForeground(foregroundInfo(detail))
+
+                when (build.status) {
+                    "success" -> {
+                        if (build.artifacts.isEmpty()) {
+                            val message = "Worker reported success but returned no APK/AAB artifacts"
+                            notifyBuildFinished(applicationContext, false, message)
+                            return Result.failure(workDataOf("message" to message))
+                        }
+                        val saved = mutableListOf<String>()
+                        for ((index, artifact) in build.artifacts.withIndex()) {
+                            val progress = "Downloading ${index + 1}/${build.artifacts.size}: ${artifact.name}"
+                            setProgress(workDataOf("status" to "downloading", "message" to progress))
+                            setForeground(foregroundInfo(progress))
+                            val location = withContext(Dispatchers.IO) {
+                                client.downloadArtifact(jobId, artifact)
+                            }
+                            saved += "${artifact.name} → $location"
+                        }
+                        val summary = saved.joinToString("\n")
+                        val message = "Build completed. ${saved.size} APK/AAB artifact(s) downloaded and SHA-256 verified."
+                        notifyBuildFinished(applicationContext, true, message)
+                        return Result.success(
+                            workDataOf(
+                                "status" to "success",
+                                "message" to message,
+                                "artifactSummary" to summary
+                            )
+                        )
+                    }
+                    "failed", "cancelled", "timed_out" -> {
+                        val message = build.error ?: "Worker build ended with status ${build.status}"
+                        notifyBuildFinished(applicationContext, false, message)
+                        return Result.failure(workDataOf("status" to build.status, "message" to message))
+                    }
+                }
+                delay(3000)
+            }
+            val message = "Build monitoring timed out after 65 minutes"
+            notifyBuildFinished(applicationContext, false, message)
+            return Result.failure(workDataOf("message" to message))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (networkError: IOException) {
+            setProgress(workDataOf("status" to "retrying", "message" to "Network interrupted. Build monitoring will retry."))
+            return Result.retry()
+        } catch (error: Exception) {
+            val message = error.message ?: "Build monitoring failed"
+            notifyBuildFinished(applicationContext, false, message)
+            return Result.failure(workDataOf("message" to message))
+        }
+    }
+
+    private fun foregroundInfo(message: String): ForegroundInfo {
+        ensureBuildNotificationChannel(applicationContext)
+        val notification = NotificationCompat.Builder(applicationContext, BUILD_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Build Now is working")
+            .setContentText(message.take(180))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setProgress(0, 0, true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                BUILD_FOREGROUND_NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            ForegroundInfo(BUILD_FOREGROUND_NOTIFICATION_ID, notification)
+        }
+    }
+}
+
+private const val BUILD_CHANNEL_ID = "build_now"
+private const val BUILD_RESULT_NOTIFICATION_ID = 4107
+private const val BUILD_FOREGROUND_NOTIFICATION_ID = 4108
 
 @Composable
 fun LocalBuildScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val credentialStore = remember(context.applicationContext) {
+        WorkerCredentialStore(context.applicationContext)
+    }
+    val savedCredentials = remember { credentialStore.load() }
+    val workManager = remember(context.applicationContext) {
+        WorkManager.getInstance(context.applicationContext)
+    }
+    val jobPreferences = remember(context.applicationContext) {
+        context.getSharedPreferences("local_build_state", Context.MODE_PRIVATE)
+    }
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
-    var baseUrl by remember { mutableStateOf("http://127.0.0.1:8787") }
-    var token by remember { mutableStateOf("") }
+
+    var baseUrl by remember { mutableStateOf(savedCredentials?.baseUrl ?: "http://127.0.0.1:8787") }
+    var token by remember { mutableStateOf(savedCredentials?.token.orEmpty()) }
     var repository by remember { mutableStateOf("") }
     var task by remember { mutableStateOf("assembleDebug") }
     var status by remember { mutableStateOf("Worker not checked") }
     var output by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var connected by remember { mutableStateOf(false) }
-    var savedArtifacts by remember { mutableStateOf<List<String>>(emptyList()) }
+    var jobId by remember { mutableStateOf(jobPreferences.getString("last_job_id", null)) }
+    var observedWork by remember { mutableStateOf<WorkInfo?>(null) }
 
     LaunchedEffect(Unit) {
         if (
@@ -327,24 +533,57 @@ fun LocalBuildScreen() {
         }
     }
 
-    fun currentClient(): LocalBuildClient = LocalBuildClient(context.applicationContext, baseUrl, token)
+    LaunchedEffect(jobId) {
+        val id = jobId ?: return@LaunchedEffect
+        val uniqueName = "local-build-$id"
+        while (true) {
+            val info = runCatching {
+                withContext(Dispatchers.IO) {
+                    workManager.getWorkInfosForUniqueWork(uniqueName).get().firstOrNull()
+                }
+            }.getOrNull()
+            observedWork = info
+            if (info?.state?.isFinished == true) break
+            delay(1000)
+        }
+    }
+
+    fun currentClient(): LocalBuildClient =
+        LocalBuildClient(context.applicationContext, baseUrl, token)
+
+    val workMessage = when (observedWork?.state) {
+        WorkInfo.State.ENQUEUED -> observedWork?.progress?.getString("message") ?: "Build queued for background monitoring"
+        WorkInfo.State.RUNNING -> observedWork?.progress?.getString("message") ?: "Build is running on this phone"
+        WorkInfo.State.SUCCEEDED -> observedWork?.outputData?.getString("message") ?: "Build completed"
+        WorkInfo.State.FAILED -> observedWork?.outputData?.getString("message") ?: "Build failed"
+        WorkInfo.State.CANCELLED -> "Build monitoring was cancelled"
+        WorkInfo.State.BLOCKED -> "Build is waiting for another job"
+        else -> null
+    }
+    val artifactSummary = observedWork?.outputData?.getString("artifactSummary").orEmpty()
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Build Now", style = MaterialTheme.typography.headlineSmall)
-        Text("Builds run on this phone through the authenticated Termux worker. These jobs do not use GitHub Actions.")
+        Text("Builds run on this phone through the authenticated Termux worker. GitHub Actions are not used for these jobs.")
         OutlinedTextField(
             value = baseUrl,
-            onValueChange = { baseUrl = it },
+            onValueChange = {
+                baseUrl = it
+                connected = false
+            },
             label = { Text("Worker address") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
         OutlinedTextField(
             value = token,
-            onValueChange = { token = it },
+            onValueChange = {
+                token = it
+                connected = false
+            },
             label = { Text("Worker access token") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
@@ -358,6 +597,7 @@ fun LocalBuildScreen() {
                         busy = true
                         try {
                             val result = withContext(Dispatchers.IO) { currentClient().testWorker() }
+                            credentialStore.save(baseUrl, token)
                             output = result
                             connected = true
                             status = "Worker authenticated and build execution is enabled"
@@ -394,99 +634,65 @@ fun LocalBuildScreen() {
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
-        Text("Examples: assembleDebug, assembleRelease, bundleDebug, bundleRelease.")
+        Text("Supported tasks: assembleDebug, assembleRelease, bundleDebug, bundleRelease.")
         Button(
             enabled = !busy && connected && repository.startsWith("https://") && task.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 scope.launch {
                     busy = true
-                    savedArtifacts = emptyList()
                     status = "Submitting build to this phone..."
                     try {
                         val worker = currentClient()
                         val submitted = withContext(Dispatchers.IO) {
                             worker.submitBuild(repository, task)
                         }
-                        val jobId = submitted.id
-                        require(jobId.matches(Regex("[0-9a-fA-F-]{36}"))) {
+                        val submittedId = submitted.id
+                        require(submittedId.matches(Regex("[0-9a-fA-F-]{36}"))) {
                             "Worker accepted the request but returned an invalid build ID"
                         }
-                        status = "Build queued: $jobId"
-                        output = submitted.raw
-
-                        val deadline = System.currentTimeMillis() + 65L * 60L * 1000L
-                        var completed: WorkerBuild? = null
-                        while (System.currentTimeMillis() < deadline) {
-                            delay(3000)
-                            val current = withContext(Dispatchers.IO) { worker.getBuild(jobId) }
-                            output = current.raw
-                            status = "Build $jobId: ${current.status}"
-                            when (current.status) {
-                                "success" -> {
-                                    completed = current
-                                    break
-                                }
-                                "failed", "cancelled", "timed_out" -> {
-                                    throw IllegalStateException(
-                                        current.error ?: "Worker build ended with status ${current.status}"
-                                    )
-                                }
-                            }
-                        }
-
-                        val result = completed
-                            ?: throw IllegalStateException("Build status polling timed out after 65 minutes")
-                        if (result.artifacts.isEmpty()) {
-                            throw IllegalStateException("Worker reported success but returned no APK/AAB artifacts")
-                        }
-
-                        val saved = mutableListOf<String>()
-                        for (artifact in result.artifacts) {
-                            status = "Downloading and verifying ${artifact.name}..."
-                            val location = withContext(Dispatchers.IO) {
-                                worker.downloadArtifact(jobId, artifact)
-                            }
-                            saved += "${artifact.name} → $location"
-                            savedArtifacts = saved.toList()
-                        }
-                        status = "Build completed. All ${saved.size} artifact(s) downloaded and SHA-256 verified."
-                        output = buildString {
-                            appendLine(result.raw)
-                            appendLine()
-                            appendLine("Verified downloads:")
-                            saved.forEach { appendLine(it) }
-                        }
-                        notifyBuildFinished(
-                            context,
-                            successful = true,
-                            detail = "Build completed. ${saved.size} APK/AAB artifact(s) downloaded and verified."
+                        credentialStore.save(baseUrl, token)
+                        val request = OneTimeWorkRequestBuilder<LocalBuildPollingWorker>()
+                            .setInputData(workDataOf("jobId" to submittedId))
+                            .addTag("build-now")
+                            .build()
+                        workManager.enqueueUniqueWork(
+                            "local-build-$submittedId",
+                            ExistingWorkPolicy.KEEP,
+                            request
                         )
+                        jobPreferences.edit().putString("last_job_id", submittedId).apply()
+                        observedWork = null
+                        jobId = submittedId
+                        status = "Build queued. You can switch apps; background monitoring and artifact delivery are active."
+                        output = submitted.raw
                     } catch (error: Exception) {
                         status = error.message ?: "Build request failed"
-                        notifyBuildFinished(context, successful = false, detail = status)
                     } finally {
                         busy = false
                     }
                 }
             }
-        ) { Text(if (busy) "Building on this phone..." else "Build on this phone") }
+        ) { Text(if (busy) "Submitting..." else "Build on this phone") }
 
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Text(status, style = MaterialTheme.typography.bodyMedium)
-        if (savedArtifacts.isNotEmpty()) {
-            Text("Downloaded artifacts", style = MaterialTheme.typography.titleSmall)
-            savedArtifacts.forEach { artifact ->
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = MaterialTheme.shapes.small
-                ) {
-                    Text(
-                        artifact,
-                        modifier = Modifier.fillMaxWidth().padding(10.dp),
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
+        if (busy || observedWork?.state == WorkInfo.State.RUNNING || observedWork?.state == WorkInfo.State.ENQUEUED) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        Text(workMessage ?: status, style = MaterialTheme.typography.bodyMedium)
+        if (!jobId.isNullOrBlank()) {
+            Text("Build ID: $jobId", style = MaterialTheme.typography.labelSmall)
+        }
+        if (artifactSummary.isNotBlank()) {
+            Text("Verified downloads", style = MaterialTheme.typography.titleSmall)
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = MaterialTheme.shapes.small
+            ) {
+                Text(
+                    artifactSummary,
+                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
         }
         Text("Worker response", style = MaterialTheme.typography.titleSmall)
@@ -498,7 +704,7 @@ fun LocalBuildScreen() {
             )
         }
         Text(
-            "APK/AAB files are saved to Downloads/Build Now. Each download is checked against the worker's reported file size and SHA-256 before it is accepted. The build continues in the app while it remains running; Android may stop app work if the system kills the app.",
+            "APK/AAB files are saved to Downloads/Build Now and checked against the worker's reported size and SHA-256. WorkManager keeps the build monitor running with a foreground notification while you use other apps. Notification permission is needed for the completion alert.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
