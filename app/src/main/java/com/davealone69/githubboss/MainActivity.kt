@@ -63,7 +63,7 @@ fun GitHubBossApp(viewModel: GitHubViewModel) {
     when (val state = authState) {
         is AuthState.Unauthenticated, is AuthState.Error -> {
             if (tab == AppTab.LocalBuild) {
-                LocalBuildScreen()
+                LocalBuildScreen(onBack = { tab = AppTab.Repos })
             } else {
                 LoginScreen(
                     errorMessage = (state as? AuthState.Error)?.message,
