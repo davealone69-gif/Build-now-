@@ -72,6 +72,21 @@ fun LocalBuildScreen(onBack: (() -> Unit)? = null) {
             .putString(KEY_TOKEN, workerToken.trim()).apply()
     }
 
+    fun startWorkerIfNeeded() {
+        scope.launch {
+            val health = withContext(Dispatchers.IO) { client.health(workerUrl, workerToken) }
+            if (health.ok) {
+                healthText = "ONLINE · HTTP ${health.httpCode}"
+                message = "Termux worker is already running."
+            } else {
+                launchTermuxWorker(context)
+                message = "Start requested. Checking the worker…"
+                delay(1500)
+                refreshWorker()
+            }
+        }
+    }
+
     fun refreshWorker() {
         scope.launch {
             busy = true
@@ -115,7 +130,7 @@ fun LocalBuildScreen(onBack: (() -> Unit)? = null) {
                         .firstOrNull { it.optString("id") == id }
                         ?.optString("status").orEmpty().lowercase()
                 }.getOrDefault("")
-                if (listOf("success", "succeeded", "failed", "cancelled", "canceled").any { state.contains(it) }) {
+                if (listOf("success", "succeeded", "complete", "completed", "failed", "error", "cancelled", "canceled").any { state.contains(it) }) {
                     message = "Job $id finished: $state"
                     activeJobId = null
                     break
@@ -161,7 +176,7 @@ fun LocalBuildScreen(onBack: (() -> Unit)? = null) {
                             Text(" Connect")
                         }
                     }
-                    OutlinedButton(onClick = { launchTermuxWorker(context) }) { Text("Start Termux worker") }
+                    OutlinedButton(onClick = { startWorkerIfNeeded() }) { Text("Start Termux worker") }
                 }
             }
         }
