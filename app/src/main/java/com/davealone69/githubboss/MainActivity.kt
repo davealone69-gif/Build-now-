@@ -33,6 +33,7 @@ import com.davealone69.githubboss.ui.AuthState
 import com.davealone69.githubboss.ui.BuilderScreen
 import com.davealone69.githubboss.ui.GitHubViewModel
 import com.davealone69.githubboss.ui.HelpScreen
+import com.davealone69.githubboss.ui.LocalBuildScreen
 
 class MainActivity : ComponentActivity() {
     private val viewModel: GitHubViewModel by viewModels()
@@ -61,11 +62,7 @@ fun GitHubBossApp(viewModel: GitHubViewModel) {
     when (val state = authState) {
         is AuthState.Unauthenticated,
         is AuthState.Error -> {
-            LoginScreen(
-                errorMessage = (state as? AuthState.Error)?.message,
-                isLoading = false,
-                onLogin = { token -> viewModel.loginWithToken(token) }
-            )
+            LocalBuildScreen()
         }
         is AuthState.Authenticating -> {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
