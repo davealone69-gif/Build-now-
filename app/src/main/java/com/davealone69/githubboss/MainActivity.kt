@@ -13,6 +13,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Help
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
@@ -33,6 +34,7 @@ import com.davealone69.githubboss.ui.AuthState
 import com.davealone69.githubboss.ui.BuilderScreen
 import com.davealone69.githubboss.ui.GitHubViewModel
 import com.davealone69.githubboss.ui.HelpScreen
+import com.davealone69.githubboss.ui.LocalBuildScreen
 
 class MainActivity : ComponentActivity() {
     private val viewModel: GitHubViewModel by viewModels()
@@ -50,7 +52,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class AppTab { Repos, Builder, Help }
+private enum class AppTab { Repos, Builder, LocalBuild, Help }
 
 @Composable
 fun GitHubBossApp(viewModel: GitHubViewModel) {
@@ -59,13 +61,17 @@ fun GitHubBossApp(viewModel: GitHubViewModel) {
     var tab by remember { mutableStateOf(AppTab.Repos) }
 
     when (val state = authState) {
-        is AuthState.Unauthenticated,
-        is AuthState.Error -> {
-            LoginScreen(
-                errorMessage = (state as? AuthState.Error)?.message,
-                isLoading = false,
-                onLogin = { token -> viewModel.loginWithToken(token) }
-            )
+        is AuthState.Unauthenticated, is AuthState.Error -> {
+            if (tab == AppTab.LocalBuild) {
+                LocalBuildScreen()
+            } else {
+                LoginScreen(
+                    errorMessage = (state as? AuthState.Error)?.message,
+                    isLoading = false,
+                    onLogin = { token -> viewModel.loginWithToken(token) },
+                    onLocalBuild = { tab = AppTab.LocalBuild }
+                )
+            }
         }
         is AuthState.Authenticating -> {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -89,6 +95,12 @@ fun GitHubBossApp(viewModel: GitHubViewModel) {
                             label = { Text("Builder") }
                         )
                         NavigationBarItem(
+                            selected = tab == AppTab.LocalBuild,
+                            onClick = { tab = AppTab.LocalBuild },
+                            icon = { Icon(Icons.Default.Build, contentDescription = "Local Build") },
+                            label = { Text("Build") }
+                        )
+                        NavigationBarItem(
                             selected = tab == AppTab.Help,
                             onClick = { tab = AppTab.Help },
                             icon = { Icon(Icons.Default.Help, contentDescription = "Help") },
@@ -106,6 +118,7 @@ fun GitHubBossApp(viewModel: GitHubViewModel) {
                             onLogout = { viewModel.logout() }
                         )
                         AppTab.Builder -> BuilderScreen(viewModel = viewModel)
+                        AppTab.LocalBuild -> LocalBuildScreen()
                         AppTab.Help -> HelpScreen(viewModel = viewModel)
                     }
                 }
@@ -119,14 +132,15 @@ fun GitHubBossApp(viewModel: GitHubViewModel) {
 fun LoginScreen(
     errorMessage: String?,
     isLoading: Boolean,
-    onLogin: (String) -> Unit
+    onLogin: (String) -> Unit,
+    onLocalBuild: () -> Unit
 ) {
     var token by remember { mutableStateOf("") }
     val focusManager = LocalFocusManager.current
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("GitHub Boss Pro") })
+            TopAppBar(title = { Text("Build Now") })
         }
     ) { padding ->
         Column(
@@ -187,8 +201,12 @@ fun LoginScreen(
                 onClick = { onLogin(token) },
                 enabled = token.isNotBlank() && !isLoading,
                 modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Login")
+            ) { Text("Login with GitHub") }
+
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(onClick = onLocalBuild, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Build, contentDescription = null)
+                Text("  Open local phone builder")
             }
         }
     }
@@ -219,18 +237,12 @@ fun HomeScreen(
     ) { padding ->
         when (reposState) {
             is ApiResult.Loading -> {
-                Box(
-                    Modifier.fillMaxSize().padding(padding),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
             }
             is ApiResult.Error -> {
-                Box(
-                    Modifier.fillMaxSize().padding(padding),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(reposState.message, color = MaterialTheme.colorScheme.error)
                         Spacer(Modifier.height(12.dp))
@@ -241,23 +253,16 @@ fun HomeScreen(
             is ApiResult.Success -> {
                 val repos = reposState.data
                 if (repos.isEmpty()) {
-                    Box(
-                        Modifier.fillMaxSize().padding(padding),
-                        contentAlignment = Alignment.Center
-                    ) {
+                    Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                         Text("No repositories found")
                     }
                 } else {
                     LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(padding),
+                        modifier = Modifier.fillMaxSize().padding(padding),
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(repos, key = { it.id }) { repo ->
-                            RepoCard(repo)
-                        }
+                        items(repos, key = { it.id }) { repo -> RepoCard(repo) }
                     }
                 }
             }
@@ -284,12 +289,7 @@ fun RepoCard(repo: GitHubRepo) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                if (repo.private) {
-                    AssistChip(
-                        onClick = {},
-                        label = { Text("Private") }
-                    )
-                }
+                if (repo.private) AssistChip(onClick = {}, label = { Text("Private") })
             }
             if (!repo.description.isNullOrBlank()) {
                 Spacer(Modifier.height(4.dp))
@@ -305,9 +305,7 @@ fun RepoCard(repo: GitHubRepo) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("\u2605 ${repo.stargazersCount}", style = MaterialTheme.typography.labelMedium)
                 Text("\u2442 ${repo.forksCount}", style = MaterialTheme.typography.labelMedium)
-                if (!repo.language.isNullOrBlank()) {
-                    Text(repo.language, style = MaterialTheme.typography.labelMedium)
-                }
+                if (!repo.language.isNullOrBlank()) Text(repo.language, style = MaterialTheme.typography.labelMedium)
             }
         }
     }
