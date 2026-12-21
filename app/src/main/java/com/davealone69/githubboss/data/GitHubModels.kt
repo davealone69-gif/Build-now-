@@ -19,7 +19,6 @@ data class GitHubUser(
     @Json(name = "created_at") val createdAt: String?
 )
 
-@JsonClass(generateAdapter = true)
 data class GitHubRepo(
     val id: Long,
     val name: String,
@@ -37,13 +36,11 @@ data class GitHubRepo(
     val owner: GitHubUserOwner?
 )
 
-@JsonClass(generateAdapter = true)
 data class GitHubUserOwner(
     val login: String,
     @Json(name = "avatar_url") val avatarUrl: String?
 )
 
-@JsonClass(generateAdapter = true)
 data class GitHubIssue(
     val id: Long,
     val number: Int,
@@ -58,13 +55,11 @@ data class GitHubIssue(
     @Json(name = "pull_request") val pullRequest: Map<String, Any>? = null
 )
 
-@JsonClass(generateAdapter = true)
 data class WorkflowRunsResponse(
     @Json(name = "total_count") val totalCount: Int,
     @Json(name = "workflow_runs") val workflowRuns: List<GitHubWorkflowRun>
 )
 
-@JsonClass(generateAdapter = true)
 data class GitHubWorkflowRun(
     val id: Long,
     val name: String?,
@@ -76,7 +71,6 @@ data class GitHubWorkflowRun(
     @Json(name = "created_at") val createdAt: String
 )
 
-@JsonClass(generateAdapter = true)
 data class CreateRepoRequest(
     val name: String,
     val description: String?,
@@ -84,7 +78,6 @@ data class CreateRepoRequest(
     @Json(name = "auto_init") val autoInit: Boolean = true
 )
 
-@JsonClass(generateAdapter = true)
 data class GitHubNotification(
     val id: String,
     val unread: Boolean = true,
@@ -94,7 +87,6 @@ data class GitHubNotification(
     val repository: GitHubRepo?
 )
 
-@JsonClass(generateAdapter = true)
 data class NotificationSubject(
     val title: String?,
     val type: String?,
@@ -102,7 +94,6 @@ data class NotificationSubject(
     @Json(name = "latest_comment_url") val latestCommentUrl: String?
 )
 
-@JsonClass(generateAdapter = true)
 data class SearchReposResponse(
     @Json(name = "total_count") val totalCount: Int,
     @Json(name = "incomplete_results") val incompleteResults: Boolean = false,
