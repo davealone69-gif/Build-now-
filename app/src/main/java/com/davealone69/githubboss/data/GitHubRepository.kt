@@ -99,7 +99,7 @@ class GitHubRepository {
                 ApiResult.Error("Failed to fetch repos: ${response.message()}", response.code())
             }
         } catch (e: Exception) {
-            ApiResult.Error(e.localizedMessage ?: "Network error")
+            networkError(e)
         }
     }
 
@@ -112,7 +112,7 @@ class GitHubRepository {
                 ApiResult.Error("Failed to fetch issues: ${response.message()}", response.code())
             }
         } catch (e: Exception) {
-            ApiResult.Error(e.localizedMessage ?: "Network error")
+            networkError(e)
         }
     }
 
@@ -125,7 +125,7 @@ class GitHubRepository {
                 ApiResult.Error("Failed to fetch workflow runs: ${response.message()}", response.code())
             }
         } catch (e: Exception) {
-            ApiResult.Error(e.localizedMessage ?: "Network error")
+            networkError(e)
         }
     }
 
@@ -144,7 +144,7 @@ class GitHubRepository {
                 ApiResult.Error("Failed to create repo: ${response.message()}", response.code())
             }
         } catch (e: Exception) {
-            ApiResult.Error(e.localizedMessage ?: "Network error")
+            networkError(e)
         }
     }
 
@@ -154,7 +154,7 @@ class GitHubRepository {
             if (response.isSuccessful || response.code() == 204) ApiResult.Success(Unit)
             else ApiResult.Error("Star failed: ${response.message()}", response.code())
         } catch (e: Exception) {
-            ApiResult.Error(e.localizedMessage ?: "Network error")
+            networkError(e)
         }
     }
 
@@ -164,7 +164,7 @@ class GitHubRepository {
             if (response.isSuccessful || response.code() == 204) ApiResult.Success(Unit)
             else ApiResult.Error("Unstar failed: ${response.message()}", response.code())
         } catch (e: Exception) {
-            ApiResult.Error(e.localizedMessage ?: "Network error")
+            networkError(e)
         }
     }
 
@@ -177,7 +177,7 @@ class GitHubRepository {
                 ApiResult.Error("Failed to fetch notifications: ${response.message()}", response.code())
             }
         } catch (e: Exception) {
-            ApiResult.Error(e.localizedMessage ?: "Network error")
+            networkError(e)
         }
     }
 
@@ -191,7 +191,7 @@ class GitHubRepository {
                 ApiResult.Error("Search failed: ${response.message()}", response.code())
             }
         } catch (e: Exception) {
-            ApiResult.Error(e.localizedMessage ?: "Network error")
+            networkError(e)
         }
     }
 }
