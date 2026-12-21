@@ -6,6 +6,10 @@ import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 import java.util.concurrent.TimeUnit
 
 sealed class ApiResult<out T> {
@@ -15,6 +19,18 @@ sealed class ApiResult<out T> {
 }
 
 class GitHubRepository {
+
+    private fun networkError(error: Exception): ApiResult.Error {
+        val detail = error.localizedMessage?.takeIf { it.isNotBlank() }
+        val message = when (error) {
+            is UnknownHostException -> "Can't resolve api.github.com. Check the phone's internet connection or DNS."
+            is SocketTimeoutException -> "Connection to GitHub timed out. Check the connection and retry."
+            is SSLException -> "Secure connection to GitHub failed (TLS/certificate): ${detail ?: error.javaClass.simpleName}"
+            is IOException -> "Network I/O error while contacting GitHub: ${detail ?: error.javaClass.simpleName}"
+            else -> "GitHub request failed (${error.javaClass.simpleName}): ${detail ?: "no further details"}"
+        }
+        return ApiResult.Error(message)
+    }
 
     private val moshi = Moshi.Builder()
         .add(KotlinJsonAdapterFactory())
@@ -70,7 +86,7 @@ class GitHubRepository {
                 )
             }
         } catch (e: Exception) {
-            ApiResult.Error(e.localizedMessage ?: "Network error")
+            networkError(e)
         }
     }
 
