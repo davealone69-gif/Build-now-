@@ -53,17 +53,43 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class AppTab { Repos, Builder, LocalBuild, Help }
+private enum class LocalTab { Build, Help }
 
 @Composable
 fun GitHubBossApp(viewModel: GitHubViewModel) {
     val authState by viewModel.authState.collectAsStateWithLifecycle()
     val reposState by viewModel.reposState.collectAsStateWithLifecycle()
     var tab by remember { mutableStateOf(AppTab.Repos) }
+    var localTab by remember { mutableStateOf(LocalTab.Build) }
 
     when (val state = authState) {
         is AuthState.Unauthenticated,
         is AuthState.Error -> {
-            LocalBuildScreen()
+            Scaffold(
+                bottomBar = {
+                    NavigationBar {
+                        NavigationBarItem(
+                            selected = localTab == LocalTab.Build,
+                            onClick = { localTab = LocalTab.Build },
+                            icon = { Icon(Icons.Default.Build, contentDescription = "Build Now") },
+                            label = { Text("Build Now") }
+                        )
+                        NavigationBarItem(
+                            selected = localTab == LocalTab.Help,
+                            onClick = { localTab = LocalTab.Help },
+                            icon = { Icon(Icons.Default.Help, contentDescription = "Help") },
+                            label = { Text("Help") }
+                        )
+                    }
+                }
+            ) { padding ->
+                Box(Modifier.fillMaxSize().padding(padding)) {
+                    when (localTab) {
+                        LocalTab.Build -> LocalBuildScreen()
+                        LocalTab.Help -> HelpScreen(viewModel = viewModel)
+                    }
+                }
+            }
         }
         is AuthState.Authenticating -> {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -308,8 +334,8 @@ fun RepoCard(repo: GitHubRepo) {
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("\u2605 ${repo.stargazersCount}", style = MaterialTheme.typography.labelMedium)
-                Text("\u2442 ${repo.forksCount}", style = MaterialTheme.typography.labelMedium)
+                Text("★ ${repo.stargazersCount}", style = MaterialTheme.typography.labelMedium)
+                Text("⑂ ${repo.forksCount}", style = MaterialTheme.typography.labelMedium)
                 if (!repo.language.isNullOrBlank()) {
                     Text(repo.language, style = MaterialTheme.typography.labelMedium)
                 }
