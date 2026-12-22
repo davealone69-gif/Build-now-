@@ -4,10 +4,10 @@
 
 - Branch: `feature/local-termux-build-engine`
 - Status: **PARTIAL**
-- Android compile: **UNVERIFIED**. No Gradle build has been run against this commit.
+- Android compile: **UNVERIFIED**. No Gradle build has been run against the current source commit.
 - S24 install/runtime: **UNVERIFIED**. No installed-app test has been performed.
-- Local Termux worker: existing worker can accept repository builds, report job state and serve artifacts. The app must connect to the worker already running on the same phone.
-- GitHub Actions: the Android workflow is manual-dispatch only. Pushes do not consume the hosted build allowance.
+- Local Termux worker: the Android client targets the worker already running on the same phone.
+- GitHub Actions: the Android workflow has been removed from the repository branches. GitHub is source control only; builds are intended to run on the phone through the Termux worker.
 
 ## Product behavior
 
@@ -17,7 +17,7 @@ The app supports these task choices:
 
 | Output | Task |
 |---|---|
-| Debug APK | `:app:assembleDebug` via `assembleDebug` |
+| Debug APK | `assembleDebug` |
 | Release APK | `assembleRelease` |
 | Debug AAB | `bundleDebug` |
 | Release AAB | `bundleRelease` |
@@ -28,11 +28,15 @@ The app stores the worker bearer token encrypted using an Android Keystore AES-G
 
 WorkManager monitors accepted jobs in the background and uses a foreground notification while monitoring. Android may still stop background work under system restrictions; the app reports the observed WorkManager state rather than promising uninterrupted execution.
 
-## Build Doctor and offline knowledge
+The local Build Now screen now has its own Build Now and Help navigation, so Help is reachable without GitHub sign-in.
 
-Build Doctor accepts pasted Gradle output and performs deterministic offline signature matching. It reports evidence and confidence, and leaves unknown errors unclassified. Bundled guidance is copied to app-private `files/knowledge` storage.
+## Build Doctor and automatic repair
 
-The app currently requests authenticated `GET /v1/builds/{uuid}/log` for full worker logs. **The current Termux worker does not implement that endpoint**, so automatic log retrieval remains unavailable until the worker is upgraded. Pasting the console output remains available.
+Build Doctor currently performs deterministic offline diagnosis against supplied Gradle output. It reports evidence and confidence and leaves unknown errors unclassified.
+
+**Automatic repair is not implemented yet.** The documented worker protocol exposes health, status, build submission, build polling and artifact download. It does not define a repair operation or a command payload contract. The Termux worker source is not part of this repository, so the Android app must not guess a command schema or send arbitrary shell commands. A real repair feature requires a narrowly scoped, authenticated worker repair API with an explicit allowlist of safe actions and server-side validation.
+
+The app currently requests authenticated `GET /v1/builds/{uuid}/log` for full worker logs. The current Termux worker does not implement this route, so automatic log retrieval remains unavailable until the worker is upgraded. Pasting the console output remains available.
 
 ## Required worker compatibility
 
@@ -43,7 +47,9 @@ The worker's build endpoint must accept:
 - `ref` (optional): branch or tag
 - `project_dir` (optional): safe relative directory containing the Gradle project
 
-The worker must continue to expose authenticated status, build submission, build polling and artifact download routes. For full Build Doctor integration, implement the bounded, authenticated log endpoint documented in [worker/LOG_ENDPOINT_UPGRADE.md](worker/LOG_ENDPOINT_UPGRADE.md). The endpoint must resolve logs from the server-side job record and never accept a client-supplied filesystem path.
+The worker must independently validate every field, clone the requested ref, execute the exact task without shell interpolation, and discover APK/AAB outputs beneath the selected project tree.
+
+For full Build Doctor integration, implement the bounded, authenticated log endpoint documented in [worker/LOG_ENDPOINT_UPGRADE.md](worker/LOG_ENDPOINT_UPGRADE.md). The endpoint must resolve logs from the server-side job record and never accept a client-supplied filesystem path.
 
 ## Security and signing
 
@@ -58,7 +64,8 @@ The worker must continue to expose authenticated status, build submission, build
 2. Install the resulting APK on the Samsung S24 and verify launch, navigation, worker authentication and a real build.
 3. Verify app switching, foreground notification, process recovery and artifact download/hash checks.
 4. Upgrade the Termux worker with the secure log endpoint and test valid, invalid, missing and oversized logs.
-5. Verify multi-module project-root builds and artifact discovery for APK/AAB outputs outside the conventional `app/build/outputs` directory.
-6. Verify release signing with a real keystore, then inspect the APK/AAB signature and package identity.
+5. Implement and test a constrained worker repair API before exposing automatic repair in the app.
+6. Verify multi-module project-root builds and artifact discovery for APK/AAB outputs outside the conventional `app/build/outputs` directory.
+7. Verify release signing with a real keystore, then inspect the APK/AAB signature and package identity.
 
 Only gates backed by actual logs/device evidence may be marked **REAL + VERIFIED**.
